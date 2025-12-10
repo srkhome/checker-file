@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>文件確認統計頁 - 總管家大里店</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body{
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans TC","Helvetica Neue",Arial,"PingFang TC","Heiti TC",sans-serif;
+      margin:20px;
+      background:#f5f7fb;
+      color:#333;
+    }
+    .container{
+      max-width:980px;
+      margin:0 auto;
+    }
+    .card{
+      background:#fff;
+      border-radius:10px;
+      padding:16px 20px;
+      margin-bottom:16px;
+      box-shadow:0 2px 6px rgba(0,0,0,0.06);
+    }
+    h1,h2,h3{ margin:0 0 10px; }
+    .nav a{
+      margin-right:10px;
+      text-decoration:none;
+      font-size:14px;
+      color:#1f6feb;
+    }
+    .brand{
+      font-size:13px;
+      color:#4b5563;
+      margin-bottom:4px;
+    }
+    label{
+      font-size:14px;
+      margin-right:6px;
+    }
+    input[type="date"], select{
+      padding:4px 8px;
+      border-radius:6px;
+      border:1px solid #ccc;
+      font-size:14px;
+      margin-right:6px;
+    }
+    button{
+      padding:6px 12px;
+      border:none;
+      border-radius:6px;
+      cursor:pointer;
+      font-size:14px;
+    }
+    .btn-primary{
+      background:#1f6feb;
+      color:#fff;
+    }
+    .btn-secondary{
+      background:#e5e7eb;
+      color:#111827;
+      margin-left:4px;
+    }
+    .btn-download{
+      background:#16a34a;
+      color:#fff;
+      margin-top:8px;
+    }
+    .hint{
+      font-size:12px;
+      color:#666;
+    }
+    .no-data{
+      font-size:13px;
+      color:#777;
+      margin-top:6px;
+    }
+    .stat-grid{
+      display:flex;
+      flex-wrap:wrap;
+      gap:8px;
+      margin-top:6px;
+    }
+    .stat-item{
+      background:#eef2ff;
+      border-radius:999px;
+      padding:4px 10px;
+      font-size:12px;
+    }
+    table{
+      width:100%;
+      border-collapse:collapse;
+      margin-top:10px;
+      font-size:13px;
+    }
+    th,td{
+      border:1px solid #ddd;
+      padding:6px 8px;
+      text-align:left;
+      vertical-align:top;
+    }
+    th{ background:#f0f4ff; }
+    .badge{
+      display:inline-block;
+      padding:2px 8px;
+      border-radius:999px;
+      font-size:11px;
+    }
+    .badge-新件{ background:#dbeafe; }
+    .badge-續約{ background:#dcfce7; }
+    .badge-修繕{ background:#fee2e2; }
+    .badge-簽約完{ background:#fef3c7; }
+    @media (max-width:600px){
+      label{ display:block; margin-top:6px; }
+      input[type="date"], select{
+        margin-top:4px;
+        margin-bottom:4px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="nav">
+      <a href="index.html">← 回填寫頁面</a>
+    </div>
+
+    <div class="card">
+      <div class="brand">總管家大里店</div>
+      <h1>文件確認統計頁</h1>
+      <p class="hint">資料來源：Google 試算表。可依時間區間與登入人做篩選，並下載目前篩選結果。</p>
+
+      <h3>篩選條件</h3>
+      <div style="margin-bottom:8px;">
+        <label for="startDate">起：</label>
+        <input type="date" id="startDate">
+        <label for="endDate">迄：</label>
+        <input type="date" id="endDate">
+
+        <label for="staffFilter">登入人：</label>
+        <select id="staffFilter">
+          <option value="">全部登入人</option>
+        </select>
+
+        <button class="btn-primary" id="applyFilterBtn">套用篩選</button>
+        <button class="btn-secondary" id="clearFilterBtn">清除篩選</button>
+      </div>
+      <p class="hint">若起始或結束日期留空＝不限制該邊界；登入人留空＝全部人。</p>
+    </div>
+
+    <div class="card">
+      <h2>統計結果</h2>
+      <div id="summaryArea"></div>
+      <button class="btn-download" id="downloadCsvBtn">下載目前篩選結果 CSV</button>
+    </div>
+
+    <div class="card">
+      <h2>明細列表</h2>
+      <div id="tableArea"></div>
+    </div>
+  </div>
+
+  <script>
+    // 在這裡統一管理預設登入人名單
+    const STAFF_LIST = [
+      '郭曜瑒',
+      '柯勝仁',
+      '張文智',
+      '李沛婕',
+      '鄭誠益',
+      '羅惠娟',
+      '黃榆婷'
+    ];
+
+    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx1OIgqyEPFFfG96O7XEdg-MGT8gj1bntu2n5wZAGfjmN_4EdcXa9mBPRB0vvNDjnHosg/exec';
+
+    let allRecords = [];
+    let currentFiltered = [];
+
+    async function fetchRecords(){
+      const resp = await fetch(SCRIPT_URL); // GET → doGet
+      if (!resp.ok) throw new Error('載入失敗');
+      const data = await resp.json();
+      if (data.status !== 'ok') throw new Error('回傳格式錯誤');
+      return data.records || [];
+    }
+
+    function formatDateTime(iso){
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return iso;
+      const y = d.getFullYear();
+      const m = String(d.getMonth()+1).padStart(2,'0');
+      const day = String(d.getDate()).padStart(2,'0');
+      const hh = String(d.getHours()).padStart(2,'0');
+      const mm = String(d.getMinutes()).padStart(2,'0');
+      return `${y}-${m}-${day} ${hh}:${mm}`;
+    }
+
+    function initDateRange(records){
+      if (!records.length) return;
+      const times = records
+        .map(r => new Date(r.timestamp))
+        .filter(d => !isNaN(d.getTime()))
+        .sort((a,b)=>a-b);
+      if (!times.length) return;
+      const min = times[0];
+      const max = times[times.length-1];
+
+      const s = document.getElementById('startDate');
+      const e = document.getElementById('endDate');
+      const minStr = `${min.getFullYear()}-${String(min.getMonth()+1).padStart(2,'0')}-${String(min.getDate()).padStart(2,'0')}`;
+      const maxStr = `${max.getFullYear()}-${String(max.getMonth()+1).padStart(2,'0')}-${String(max.getDate()+0).padStart(2,'0')}`;
+      s.value = minStr;
+      e.value = maxStr;
+    }
+
+    function initStaffFilter(records){
+      const select = document.getElementById('staffFilter');
+      select.innerHTML = '<option value="">全部登入人</option>';
+
+      const set = new Set();
+
+      // 先加入預設名單
+      STAFF_LIST.forEach(name => {
+        set.add(name);
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        select.appendChild(opt);
+      });
+
+      // 再掃資料，把不在預設名單的名字補進來
+      records.forEach(r => {
+        const name = (r.staffName || '').trim();
+        if (name && !set.has(name)) {
+          set.add(name);
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = name;
+          select.appendChild(opt);
+        }
+      });
+    }
+
+    function applyFilter(){
+      const startVal = document.getElementById('startDate').value;
+      const endVal   = document.getElementById('endDate').value;
+      const staffVal = document.getElementById('staffFilter').value;
+
+      let startDate = null;
+      let endDate   = null;
+      if (startVal){
+        startDate = new Date(startVal);
+        startDate.setHours(0,0,0,0);
+      }
+      if (endVal){
+        endDate = new Date(endVal);
+        endDate.setHours(23,59,59,999);
+      }
+
+      const filtered = allRecords.filter(r => {
+        const t = new Date(r.timestamp);
+        if (isNaN(t.getTime())) return false;
+        if (startDate && t < startDate) return false;
+        if (endDate && t > endDate) return false;
+        if (staffVal && r.staffName !== staffVal) return false;
+        return true;
+      });
+
+      currentFiltered = filtered;
+      renderSummary(filtered);
+      renderTable(filtered);
+    }
+
+    function renderSummary(filtered){
+      const div = document.getElementById('summaryArea');
+      if (!allRecords.length){
+        div.innerHTML = '<p class="no-data">目前尚無任何紀錄。</p>';
+        return;
+      }
+      if (!filtered.length){
+        div.innerHTML = '<p class="no-data">目前沒有符合篩選條件的資料。</p>';
+        return;
+      }
+
+      const types = ['新件','續約','修繕','簽約完'];
+      const count = {新件:0,續約:0,修繕:0,簽約完:0};
+      filtered.forEach(r => {
+        if (count[r.docType] != null) count[r.docType]++;
+        else if (r.docType){
+          if (!count[r.docType]) count[r.docType] = 0;
+          count[r.docType]++;
+        }
+      });
+
+      let html = `<p>符合篩選條件的筆數：<strong>${filtered.length}</strong></p>`;
+      html += `<div class="stat-grid">`;
+      types.forEach(t => {
+        html += `<div class="stat-item">${t}：${count[t] || 0} 筆</div>`;
+      });
+      html += `</div>`;
+      div.innerHTML = html;
+    }
+
+    function renderTable(filtered){
+      const div = document.getElementById('tableArea');
+      if (!filtered.length){
+        div.innerHTML = '<p class="no-data">無資料。</p>';
+        return;
+      }
+      let html = `
+        <table>
+          <thead>
+            <tr>
+              <th>填表時間</th>
+              <th>登入人</th>
+              <th>文件類型</th>
+              <th>物件地址</th>
+            </tr>
+          </thead>
+          <tbody>
+      `;
+      filtered
+        .slice()
+        .sort((a,b)=> new Date(b.timestamp) - new Date(a.timestamp))
+        .forEach(r => {
+          const type = r.docType || '';
+          html += `
+            <tr>
+              <td>${formatDateTime(r.timestamp)}</td>
+              <td>${r.staffName || ''}</td>
+              <td><span class="badge badge-${type}">${type}</span></td>
+              <td>${(r.address || '').replace(/\r?\n/g,' ')}</td>
+            </tr>
+          `;
+        });
+      html += '</tbody></table>';
+      div.innerHTML = html;
+    }
+
+    function downloadCsv(){
+      if (!currentFiltered.length){
+        alert('目前沒有符合篩選條件的資料可下載。');
+        return;
+      }
+      const rows = [
+        ['填表時間','登入人','文件類型','物件地址']
+      ];
+      currentFiltered
+        .slice()
+        .sort((a,b)=> new Date(b.timestamp) - new Date(a.timestamp))
+        .forEach(r => {
+          rows.push([
+            formatDateTime(r.timestamp),
+            r.staffName || '',
+            r.docType || '',
+            (r.address || '').replace(/\r?\n/g,' ')
+          ]);
+        });
+
+      const csv = rows.map(row =>
+        row.map(field => {
+          const f = String(field ?? '');
+          if (f.includes(',') || f.includes('"') || f.includes('\n')){
+            return '"' + f.replace(/"/g,'""') + '"';
+          }
+          return f;
+        }).join(',')
+      ).join('\n');
+
+      const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+      const url  = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth()+1).padStart(2,'0');
+      const d = String(now.getDate()).padStart(2,'0');
+      a.href = url;
+      a.download = `doc_stats_${y}${m}${d}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    async function init(){
+      const summaryDiv = document.getElementById('summaryArea');
+      summaryDiv.innerHTML = '<p class="hint">資料載入中…</p>';
+      try{
+        allRecords = await fetchRecords();
+        initDateRange(allRecords);
+        initStaffFilter(allRecords);
+        applyFilter();
+      }catch(err){
+        console.error(err);
+        summaryDiv.innerHTML = '<p class="no-data">載入資料失敗，請稍後再試。</p>';
+      }
+
+      document.getElementById('applyFilterBtn').addEventListener('click', applyFilter);
+      document.getElementById('clearFilterBtn').addEventListener('click', () => {
+        document.getElementById('startDate').value = '';
+        document.getElementById('endDate').value = '';
+        document.getElementById('staffFilter').value = '';
+        applyFilter();
+      });
+      document.getElementById('downloadCsvBtn').addEventListener('click', downloadCsv);
+    }
+
+    document.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
