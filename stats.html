@@ -38,7 +38,7 @@
       font-size:14px;
       margin-right:6px;
     }
-    input[type="date"], select{
+    input[type="date"], select, input[type="text"]{
       padding:4px 8px;
       border-radius:6px;
       border:1px solid #ccc;
@@ -65,6 +65,13 @@
       background:#16a34a;
       color:#fff;
       margin-top:8px;
+    }
+    .btn-danger{
+      background:#dc2626;
+      color:#fff;
+      font-size:12px;
+      padding:2px 8px;
+      margin-left:6px;
     }
     .hint{
       font-size:12px;
@@ -110,9 +117,16 @@
     .badge-續約{ background:#dcfce7; }
     .badge-修繕{ background:#fee2e2; }
     .badge-簽約完{ background:#fef3c7; }
+    .staff-list{
+      margin-top:6px;
+      font-size:13px;
+    }
+    .staff-list-item{
+      margin-bottom:4px;
+    }
     @media (max-width:600px){
       label{ display:block; margin-top:6px; }
-      input[type="date"], select{
+      input[type="date"], select, input[type="text"]{
         margin-top:4px;
         margin-bottom:4px;
       }
@@ -125,6 +139,7 @@
       <a href="index.html">← 回填寫頁面</a>
     </div>
 
+    <!-- 標題與說明 -->
     <div class="card">
       <div class="brand">總管家大里店</div>
       <h1>文件確認統計頁</h1>
@@ -148,12 +163,29 @@
       <p class="hint">若起始或結束日期留空＝不限制該邊界；登入人留空＝全部人。</p>
     </div>
 
+    <!-- 登入人管理 -->
+    <div class="card">
+      <h2>登入人管理</h2>
+      <p class="hint">在這裡新增或刪除登入人，所有頁面的選單都會同步更新（使用同一份「登入人名單」工作表）。</p>
+      <div>
+        <label for="newStaffName">新增登入人：</label>
+        <input type="text" id="newStaffName" placeholder="請輸入姓名">
+        <button class="btn-primary" id="addStaffBtn">加入</button>
+      </div>
+      <div class="staff-list" id="staffListView">
+        <!-- 由 JS 產生 -->
+      </div>
+      <p class="hint">刪除登入人只會影響未來選單，既有紀錄仍會保留原本姓名。</p>
+    </div>
+
+    <!-- 統計結果 -->
     <div class="card">
       <h2>統計結果</h2>
       <div id="summaryArea"></div>
       <button class="btn-download" id="downloadCsvBtn">下載目前篩選結果 CSV</button>
     </div>
 
+    <!-- 明細列表 -->
     <div class="card">
       <h2>明細列表</h2>
       <div id="tableArea"></div>
@@ -161,27 +193,25 @@
   </div>
 
   <script>
-    // 在這裡統一管理預設登入人名單
-    const STAFF_LIST = [
-      '郭曜瑒',
-      '柯勝仁',
-      '張文智',
-      '李沛婕',
-      '鄭誠益',
-      '羅惠娟',
-      '黃榆婷'
-    ];
-
     const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx1OIgqyEPFFfG96O7XEdg-MGT8gj1bntu2n5wZAGfjmN_4EdcXa9mBPRB0vvNDjnHosg/exec';
 
     let allRecords = [];
+    let staffList  = [];
     let currentFiltered = [];
 
-    async function fetchRecords(){
-      const resp = await fetch(SCRIPT_URL); // GET → doGet
-      if (!resp.ok) throw new Error('載入失敗');
+    async function fetchStaff(){
+      const resp = await fetch(SCRIPT_URL + '?mode=staff');
+      if (!resp.ok) throw new Error('載入登入人名單失敗');
       const data = await resp.json();
-      if (data.status !== 'ok') throw new Error('回傳格式錯誤');
+      if (data.status !== 'ok') throw new Error(data.message || 'staff 回傳錯誤');
+      return data.staff || [];
+    }
+
+    async function fetchRecords(){
+      const resp = await fetch(SCRIPT_URL + '?mode=records');
+      if (!resp.ok) throw new Error('載入紀錄失敗');
+      const data = await resp.json();
+      if (data.status !== 'ok') throw new Error(data.message || 'records 回傳錯誤');
       return data.records || [];
     }
 
@@ -209,36 +239,51 @@
       const s = document.getElementById('startDate');
       const e = document.getElementById('endDate');
       const minStr = `${min.getFullYear()}-${String(min.getMonth()+1).padStart(2,'0')}-${String(min.getDate()).padStart(2,'0')}`;
-      const maxStr = `${max.getFullYear()}-${String(max.getMonth()+1).padStart(2,'0')}-${String(max.getDate()+0).padStart(2,'0')}`;
+      const maxStr = `${max.getFullYear()}-${String(max.getMonth()+1).padStart(2,'0')}-${String(max.getDate()).padStart(2,'0')}`;
       s.value = minStr;
       e.value = maxStr;
     }
 
-    function initStaffFilter(records){
+    function renderStaffFilter(){
       const select = document.getElementById('staffFilter');
+      const current = select.value; // 保留原先選擇
       select.innerHTML = '<option value="">全部登入人</option>';
-
-      const set = new Set();
-
-      // 先加入預設名單
-      STAFF_LIST.forEach(name => {
-        set.add(name);
+      staffList.forEach(name => {
         const opt = document.createElement('option');
         opt.value = name;
         opt.textContent = name;
         select.appendChild(opt);
       });
+      if (current && staffList.includes(current)) {
+        select.value = current;
+      }
+    }
 
-      // 再掃資料，把不在預設名單的名字補進來
-      records.forEach(r => {
-        const name = (r.staffName || '').trim();
-        if (name && !set.has(name)) {
-          set.add(name);
-          const opt = document.createElement('option');
-          opt.value = name;
-          opt.textContent = name;
-          select.appendChild(opt);
-        }
+    function renderStaffListView(){
+      const container = document.getElementById('staffListView');
+      if (!staffList.length){
+        container.innerHTML = '<p class="no-data">目前登入人名單為空。</p>';
+        return;
+      }
+      let html = '';
+      staffList.forEach(name => {
+        html += `
+          <div class="staff-list-item">
+            ${name}
+            <button class="btn-danger" data-name="${name}">刪除</button>
+          </div>
+        `;
+      });
+      container.innerHTML = html;
+
+      // 綁定刪除事件
+      container.querySelectorAll('button[data-name]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const name = btn.getAttribute('data-name');
+          if (confirm(`確定要刪除登入人「${name}」嗎？`)){
+            deleteStaff(name);
+          }
+        });
       });
     }
 
@@ -383,13 +428,75 @@
       URL.revokeObjectURL(url);
     }
 
+    async function addStaff(){
+      const input = document.getElementById('newStaffName');
+      const name = input.value.trim();
+      if (!name){
+        alert('請輸入姓名');
+        return;
+      }
+      try{
+        const formData = new FormData();
+        formData.append('action','addStaff');
+        formData.append('name', name);
+
+        const resp = await fetch(SCRIPT_URL, {
+          method:'POST',
+          body: formData
+        });
+        const data = await resp.json();
+        if (data.status !== 'ok'){
+          alert(data.message || '新增失敗');
+          return;
+        }
+        staffList = data.staff || [];
+        renderStaffFilter();
+        renderStaffListView();
+        input.value = '';
+      } catch(err){
+        console.error(err);
+        alert('新增失敗，請稍後再試');
+      }
+    }
+
+    async function deleteStaff(name){
+      try{
+        const formData = new FormData();
+        formData.append('action','deleteStaff');
+        formData.append('name', name);
+
+        const resp = await fetch(SCRIPT_URL, {
+          method:'POST',
+          body: formData
+        });
+        const data = await resp.json();
+        if (data.status !== 'ok'){
+          alert(data.message || '刪除失敗');
+          return;
+        }
+        staffList = data.staff || [];
+        renderStaffFilter();
+        renderStaffListView();
+      } catch(err){
+        console.error(err);
+        alert('刪除失敗，請稍後再試');
+      }
+    }
+
     async function init(){
       const summaryDiv = document.getElementById('summaryArea');
       summaryDiv.innerHTML = '<p class="hint">資料載入中…</p>';
       try{
-        allRecords = await fetchRecords();
+        const [staff, records] = await Promise.all([
+          fetchStaff(),
+          fetchRecords()
+        ]);
+        staffList = staff;
+        allRecords = records;
+
         initDateRange(allRecords);
-        initStaffFilter(allRecords);
+        renderStaffFilter();
+        renderStaffListView();
         applyFilter();
       }catch(err){
         console.error(err);
@@ -404,6 +511,7 @@
         applyFilter();
       });
       document.getElementById('downloadCsvBtn').addEventListener('click', downloadCsv);
+      document.getElementById('addStaffBtn').addEventListener('click', addStaff);
     }
 
     document.addEventListener('DOMContentLoaded', init);

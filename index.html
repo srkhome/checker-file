@@ -67,11 +67,12 @@
       width:auto;
       padding:6px 12px;
       font-size:13px;
+      margin-top:0;
     }
     .top-actions{
       display:flex;
       justify-content:space-between;
-      align-items:center;
+      align-items:flex-start;
       gap:8px;
       margin-bottom:8px;
     }
@@ -113,12 +114,12 @@
       <h2>新增紀錄</h2>
 
       <form id="docForm">
-        <!-- 隱藏真實送出的 staffName，方便之後換 UI 仍相容 -->
+        <!-- 真正送到後端的欄位 -->
         <input type="hidden" id="staffName" name="staffName">
 
         <label for="staffSelect">登入人<span style="color:red;">＊</span></label>
         <select id="staffSelect" required>
-          <!-- 內容由 JS 根據 STAFF_LIST 產生 -->
+          <option value="">載入中...</option>
         </select>
         <div id="staffCustomWrapper" style="display:none;">
           <label for="staffCustom" class="small">自訂登入人名稱</label>
@@ -146,44 +147,48 @@
   </div>
 
   <script>
-    // 在這裡統一管理登入人名單：要增刪誰，改這裡就好
-    const STAFF_LIST = [
-      '郭曜瑒',
-      '柯勝仁',
-      '張文智',
-      '李沛婕',
-      '鄭誠益',
-      '羅惠娟',
-      '黃榆婷'
-    ];
-
-    // 你的 Apps Script URL
     const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx1OIgqyEPFFfG96O7XEdg-MGT8gj1bntu2n5wZAGfjmN_4EdcXa9mBPRB0vvNDjnHosg/exec';
 
     const form = document.getElementById('docForm');
     const msg  = document.getElementById('message');
 
-    function initStaffSelect(){
+    async function loadStaffList(){
       const select = document.getElementById('staffSelect');
-      select.innerHTML = '<option value="">請選擇登入人</option>';
+      try{
+        const resp = await fetch(SCRIPT_URL + '?mode=staff');
+        if (!resp.ok) throw new Error('載入失敗');
+        const data = await resp.json();
+        if (data.status !== 'ok') throw new Error('回傳錯誤');
 
-      STAFF_LIST.forEach(name => {
-        const opt = document.createElement('option');
-        opt.value = name;
-        opt.textContent = name;
-        select.appendChild(opt);
-      });
+        const staff = data.staff || [];
+        select.innerHTML = '<option value="">請選擇登入人</option>';
 
-      // 提供「其他／自訂」選項
-      const optOther = document.createElement('option');
-      optOther.value = '__custom__';
-      optOther.textContent = '其他（自訂姓名）';
-      select.appendChild(optOther);
+        staff.forEach(name => {
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = name;
+          select.appendChild(opt);
+        });
+
+        // 其他（自訂）
+        const optOther = document.createElement('option');
+        optOther.value = '__custom__';
+        optOther.textContent = '其他（自訂姓名）';
+        select.appendChild(optOther);
+      } catch (err){
+        console.error(err);
+        select.innerHTML = '<option value="">（載入名單失敗，請改用自訂姓名）</option>';
+        // 直接顯示自訂欄位
+        document.getElementById('staffCustomWrapper').style.display = 'block';
+      }
 
       select.addEventListener('change', () => {
         const wrapper = document.getElementById('staffCustomWrapper');
         if (select.value === '__custom__') {
           wrapper.style.display = 'block';
+        } else if (select.value === '') {
+          wrapper.style.display = 'none';
+          document.getElementById('staffCustom').value = '';
         } else {
           wrapper.style.display = 'none';
           document.getElementById('staffCustom').value = '';
@@ -201,11 +206,11 @@
       const staffCustom = document.getElementById('staffCustom').value.trim();
 
       let finalStaff = '';
-      if (staffSelect.value === '') {
-        alert('請選擇登入人');
+      if (staffSelect.value === '' && !staffCustom) {
+        alert('請選擇或輸入登入人');
         msg.textContent = '';
         return;
-      } else if (staffSelect.value === '__custom__') {
+      } else if (staffSelect.value === '__custom__' || staffSelect.value === '') {
         if (!staffCustom) {
           alert('請輸入自訂登入人姓名');
           msg.textContent = '';
@@ -219,6 +224,7 @@
       staffHidden.value = finalStaff;
 
       const formData = new FormData(form);
+      formData.append('action', 'addRecord');
 
       try {
         const res = await fetch(SCRIPT_URL, {
@@ -234,20 +240,20 @@
           msg.textContent = '已成功登記！';
           msg.className = 'msg ok';
           form.reset();
-          // 重設登入人欄位 UI
           document.getElementById('staffCustomWrapper').style.display = 'none';
         } else {
-          msg.textContent = '送出失敗，請稍後再試。';
+          msg.textContent = data.message || '送出失敗，請稍後再試。';
           msg.className = 'msg err';
         }
       } catch (err) {
+        console.error(err);
         msg.textContent = '送出失敗，請檢查網路或稍後再試。';
         msg.className = 'msg err';
       }
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-      initStaffSelect();
+      loadStaffList();
       form.addEventListener('submit', handleSubmit);
     });
   </script>
